@@ -1,0 +1,484 @@
+{
+  "name": "session-tree",
+  "displayName": "Session Tree for Claude Code",
+  "description": "Your Claude Code conversations as families: each conversation with its forks, its sub-agents, and where each one runs. Open, preview, fork, stop and delete them from the sidebar. Unofficial; Linux and WSL.",
+  "version": "0.6.0",
+  "publisher": "session-tree",
+  "license": "MIT",
+  "icon": "resources/icon.png",
+  "preview": true,
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/FrancoCalle/session-tree.git"
+  },
+  "homepage": "https://github.com/FrancoCalle/session-tree#readme",
+  "bugs": {
+    "url": "https://github.com/FrancoCalle/session-tree/issues"
+  },
+  "keywords": [
+    "claude code",
+    "sessions",
+    "session tree",
+    "fork",
+    "tmux",
+    "zellij",
+    "sub-agents",
+    "agents"
+  ],
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "categories": [
+    "AI",
+    "Other"
+  ],
+  "extensionKind": [
+    "workspace"
+  ],
+  "main": "./out/src/extension.js",
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "claudeSessions",
+          "title": "Session Tree",
+          "icon": "resources/icon.svg"
+        }
+      ]
+    },
+    "views": {
+      "claudeSessions": [
+        {
+          "id": "claudeSessions.tree",
+          "name": "Conversations"
+        }
+      ]
+    },
+    "viewsWelcome": [
+      {
+        "view": "claudeSessions.tree",
+        "contents": "No open Claude conversations.\n[New Conversation](command:claudeSessions.new)"
+      }
+    ],
+    "commands": [
+      {
+        "command": "claudeSessions.switch",
+        "title": "Switch Conversation\u2026",
+        "category": "Session Tree",
+        "icon": "$(search)"
+      },
+      {
+        "command": "claudeSessions.new",
+        "title": "New Conversation\u2026",
+        "category": "Session Tree",
+        "icon": "$(add)"
+      },
+      {
+        "command": "claudeSessions.refresh",
+        "title": "Refresh",
+        "category": "Session Tree",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "claudeSessions.groupByFolder",
+        "title": "Group by Project Folder",
+        "category": "Session Tree",
+        "icon": "$(folder)"
+      },
+      {
+        "command": "claudeSessions.groupByTerminal",
+        "title": "Group by tmux / zellij Session",
+        "category": "Session Tree",
+        "icon": "$(terminal-tmux)"
+      },
+      {
+        "command": "claudeSessions.showAll",
+        "title": "Show Conversations From All Folders",
+        "category": "Session Tree",
+        "icon": "$(filter)"
+      },
+      {
+        "command": "claudeSessions.showWorkspace",
+        "title": "Show Only This Window's Folders",
+        "category": "Session Tree",
+        "icon": "$(filter-filled)"
+      },
+      {
+        "command": "claudeSessions.open",
+        "title": "Open in Tab",
+        "category": "Session Tree",
+        "icon": "$(link-external)"
+      },
+      {
+        "command": "claudeSessions.openInPanel",
+        "title": "Open in Terminal Panel",
+        "category": "Session Tree"
+      },
+      {
+        "command": "claudeSessions.resume",
+        "title": "Resume in Tab",
+        "category": "Session Tree",
+        "icon": "$(debug-start)"
+      },
+      {
+        "command": "claudeSessions.attach",
+        "title": "Open in Terminal",
+        "category": "Session Tree",
+        "icon": "$(terminal)"
+      },
+      {
+        "command": "claudeSessions.newHere",
+        "title": "New Conversation Here",
+        "category": "Session Tree",
+        "icon": "$(add)"
+      },
+      {
+        "command": "claudeSessions.fork",
+        "title": "Fork This Conversation",
+        "category": "Session Tree",
+        "icon": "$(repo-forked)"
+      },
+      {
+        "command": "claudeSessions.rename",
+        "title": "Rename\u2026",
+        "category": "Session Tree",
+        "icon": "$(edit)"
+      },
+      {
+        "command": "claudeSessions.copyId",
+        "title": "Copy Session ID",
+        "category": "Session Tree"
+      },
+      {
+        "command": "claudeSessions.copyResume",
+        "title": "Copy Resume Command",
+        "category": "Session Tree"
+      },
+      {
+        "command": "claudeSessions.openSubagent",
+        "title": "Show What This Sub-agent Did",
+        "category": "Session Tree"
+      },
+      {
+        "command": "claudeSessions.stop",
+        "title": "Stop",
+        "category": "Session Tree",
+        "icon": "$(debug-stop)"
+      },
+      {
+        "command": "claudeSessions.delete",
+        "title": "Delete\u2026",
+        "category": "Session Tree",
+        "icon": "$(trash)"
+      },
+      {
+        "command": "claudeSessions.deleteClosedForks",
+        "title": "Delete Closed Forks\u2026",
+        "category": "Session Tree"
+      },
+      {
+        "command": "claudeSessions.restore",
+        "title": "Restore Deleted Conversation\u2026",
+        "category": "Session Tree"
+      },
+      {
+        "command": "claudeSessions.emptyTrash",
+        "title": "Empty Trash\u2026",
+        "category": "Session Tree"
+      },
+      {
+        "command": "claudeSessions.preview",
+        "title": "Preview Transcript",
+        "category": "Session Tree",
+        "icon": "$(open-preview)"
+      },
+      {
+        "command": "claudeSessions.openFromPreview",
+        "title": "Open or Resume Conversation",
+        "category": "Session Tree",
+        "icon": "$(play)"
+      }
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "claudeSessions.switch",
+          "when": "view == claudeSessions.tree",
+          "group": "navigation@0"
+        },
+        {
+          "command": "claudeSessions.new",
+          "when": "view == claudeSessions.tree",
+          "group": "navigation@1"
+        },
+        {
+          "command": "claudeSessions.groupByTerminal",
+          "when": "view == claudeSessions.tree && config.claudeSessions.groupBy != terminal",
+          "group": "navigation@2"
+        },
+        {
+          "command": "claudeSessions.groupByFolder",
+          "when": "view == claudeSessions.tree && config.claudeSessions.groupBy == terminal",
+          "group": "navigation@2"
+        },
+        {
+          "command": "claudeSessions.refresh",
+          "when": "view == claudeSessions.tree",
+          "group": "navigation@3"
+        },
+        {
+          "command": "claudeSessions.showWorkspace",
+          "when": "view == claudeSessions.tree && config.claudeSessions.scope != workspace",
+          "group": "1_filter@1"
+        },
+        {
+          "command": "claudeSessions.showAll",
+          "when": "view == claudeSessions.tree && config.claudeSessions.scope == workspace",
+          "group": "1_filter@1"
+        },
+        {
+          "command": "claudeSessions.restore",
+          "when": "view == claudeSessions.tree",
+          "group": "2_trash@1"
+        },
+        {
+          "command": "claudeSessions.emptyTrash",
+          "when": "view == claudeSessions.tree",
+          "group": "2_trash@2"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "claudeSessions.open",
+          "when": "view == claudeSessions.tree && viewItem =~ /^conv\\.live/",
+          "group": "inline@1"
+        },
+        {
+          "command": "claudeSessions.resume",
+          "when": "view == claudeSessions.tree && viewItem =~ /^conv\\.closed/",
+          "group": "inline@1"
+        },
+        {
+          "command": "claudeSessions.fork",
+          "when": "view == claudeSessions.tree && viewItem =~ /^conv\\./",
+          "group": "inline@2"
+        },
+        {
+          "command": "claudeSessions.rename",
+          "when": "view == claudeSessions.tree && viewItem =~ /^conv\\.live(:|$)/",
+          "group": "inline@3"
+        },
+        {
+          "command": "claudeSessions.newHere",
+          "when": "view == claudeSessions.tree && viewItem =~ /^group\\.(folder|tmux|zellij|vscode)$/",
+          "group": "inline@1"
+        },
+        {
+          "command": "claudeSessions.attach",
+          "when": "view == claudeSessions.tree && viewItem =~ /^group\\.(tmux|zellij)$/",
+          "group": "inline@2"
+        },
+        {
+          "command": "claudeSessions.open",
+          "when": "view == claudeSessions.tree && viewItem =~ /^conv\\.live/",
+          "group": "1_go@1"
+        },
+        {
+          "command": "claudeSessions.openInPanel",
+          "when": "view == claudeSessions.tree && viewItem =~ /^conv\\./",
+          "group": "1_go@2"
+        },
+        {
+          "command": "claudeSessions.resume",
+          "when": "view == claudeSessions.tree && viewItem =~ /^conv\\.closed/",
+          "group": "1_go@1"
+        },
+        {
+          "command": "claudeSessions.attach",
+          "when": "view == claudeSessions.tree && viewItem =~ /^group\\.(tmux|zellij)$/",
+          "group": "1_go@1"
+        },
+        {
+          "command": "claudeSessions.fork",
+          "when": "view == claudeSessions.tree && viewItem =~ /^conv\\./",
+          "group": "2_branch@1"
+        },
+        {
+          "command": "claudeSessions.newHere",
+          "when": "view == claudeSessions.tree && viewItem =~ /^group\\.(folder|tmux|zellij|vscode)$/",
+          "group": "2_branch@2"
+        },
+        {
+          "command": "claudeSessions.rename",
+          "when": "view == claudeSessions.tree && viewItem =~ /^conv\\.live(:|$)/",
+          "group": "3_edit@1"
+        },
+        {
+          "command": "claudeSessions.copyId",
+          "when": "view == claudeSessions.tree && viewItem =~ /^conv\\./",
+          "group": "4_copy@1"
+        },
+        {
+          "command": "claudeSessions.copyResume",
+          "when": "view == claudeSessions.tree && viewItem =~ /^conv\\./",
+          "group": "4_copy@2"
+        },
+        {
+          "command": "claudeSessions.stop",
+          "when": "view == claudeSessions.tree && viewItem =~ /^conv\\.live/",
+          "group": "5_remove@1"
+        },
+        {
+          "command": "claudeSessions.deleteClosedForks",
+          "when": "view == claudeSessions.tree && viewItem =~ /:closedForks/",
+          "group": "5_remove@2"
+        },
+        {
+          "command": "claudeSessions.delete",
+          "when": "view == claudeSessions.tree && viewItem =~ /^conv\\./",
+          "group": "5_remove@3"
+        },
+        {
+          "command": "claudeSessions.preview",
+          "when": "view == claudeSessions.tree && viewItem =~ /^conv\\./",
+          "group": "1_go@3"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "claudeSessions.resume",
+          "when": "false"
+        },
+        {
+          "command": "claudeSessions.attach",
+          "when": "false"
+        },
+        {
+          "command": "claudeSessions.newHere",
+          "when": "false"
+        },
+        {
+          "command": "claudeSessions.copyId",
+          "when": "false"
+        },
+        {
+          "command": "claudeSessions.copyResume",
+          "when": "false"
+        },
+        {
+          "command": "claudeSessions.openInPanel",
+          "when": "false"
+        },
+        {
+          "command": "claudeSessions.openSubagent",
+          "when": "false"
+        },
+        {
+          "command": "claudeSessions.deleteClosedForks",
+          "when": "false"
+        },
+        {
+          "command": "claudeSessions.openFromPreview",
+          "when": "false"
+        }
+      ],
+      "editor/title": [
+        {
+          "command": "claudeSessions.openFromPreview",
+          "when": "resourceScheme == claude-conversation",
+          "group": "navigation"
+        }
+      ]
+    },
+    "keybindings": [
+      {
+        "command": "claudeSessions.switch",
+        "key": "ctrl+alt+a",
+        "mac": "cmd+alt+a"
+      },
+      {
+        "command": "claudeSessions.delete",
+        "key": "delete",
+        "mac": "cmd+backspace",
+        "when": "focusedView == claudeSessions.tree && !inputFocus",
+        "args": "selection"
+      },
+      {
+        "command": "claudeSessions.rename",
+        "key": "f2",
+        "when": "focusedView == claudeSessions.tree && !inputFocus",
+        "args": "selection"
+      }
+    ],
+    "configuration": {
+      "title": "Session Tree",
+      "properties": {
+        "claudeSessions.scope": {
+          "type": "string",
+          "enum": [
+            "workspace",
+            "all"
+          ],
+          "default": "all",
+          "description": "Show conversations from every folder, or only from this window's folders."
+        },
+        "claudeSessions.showHelperSessions": {
+          "type": "boolean",
+          "default": false,
+          "description": "Also list sessions started by tools and SDKs rather than by you in a terminal."
+        },
+        "claudeSessions.claudeCommand": {
+          "type": "string",
+          "default": "claude",
+          "description": "Command used to start Claude Code in a terminal."
+        },
+        "claudeSessions.groupBy": {
+          "type": "string",
+          "enum": [
+            "folder",
+            "terminal"
+          ],
+          "default": "folder",
+          "enumDescriptions": [
+            "Project folder \u2192 master conversation \u2192 forks",
+            "tmux / zellij session \u2192 master conversation \u2192 forks"
+          ],
+          "description": "How the top level is grouped. Forks are always listed under the conversation they were forked from."
+        },
+        "claudeSessions.openIn": {
+          "type": "string",
+          "enum": [
+            "editor",
+            "panel"
+          ],
+          "default": "editor",
+          "enumDescriptions": [
+            "Each conversation opens in its own editor tab, like a file",
+            "Conversations open in the terminal panel at the bottom"
+          ],
+          "description": "Where clicking a conversation shows it."
+        },
+        "claudeSessions.showSubagents": {
+          "type": "boolean",
+          "default": true,
+          "description": "Under each conversation, list the sub-agents Claude started in it (read-only, apart from forks)."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "vscode:prepublish": "npm run build",
+    "build": "tsc -p .",
+    "test": "tsc -p . && node --test \"out/test/*.test.js\"",
+    "package": "vsce package --no-dependencies"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@types/vscode": "~1.90.0",
+    "@vscode/vsce": "^3.0.0",
+    "typescript": "^5.5.0"
+  }
+}
