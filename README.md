@@ -257,7 +257,13 @@ this to your settings.json:
 npm ci
 npm test          # compiles, then runs the unit tests (node:test)
 npm run package   # builds session-tree-<version>.vsix
+npm run e2e       # installs that .vsix into a clean VS Code and tries it (see e2e/run.js)
 ```
+
+The end-to-end test downloads a clean VS Code (`-- --vscode 1.90.0` for a given version),
+installs the package into an empty profile, and runs it against a made-up home folder:
+the sidebar, previews, delete and restore, stop. It needs a display; on a machine without
+one, run it under `xvfb-run -a`. CI runs it on the oldest supported VS Code and the latest.
 
 `src/` holds the extension; the parts that don't need VS Code (how conversations,
 forks and sub-agents are linked, transcript rendering, tmux/zellij parsing, the trash)

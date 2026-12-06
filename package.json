@@ -473,11 +473,13 @@
     "vscode:prepublish": "npm run build",
     "build": "tsc -p .",
     "test": "tsc -p . && node --test \"out/test/*.test.js\"",
-    "package": "vsce package --no-dependencies"
+    "package": "vsce package --no-dependencies",
+    "e2e": "node e2e/run.js"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
     "@types/vscode": "~1.90.0",
+    "@vscode/test-electron": "^2.5.2",
     "@vscode/vsce": "^3.0.0",
     "typescript": "^5.5.0"
   }

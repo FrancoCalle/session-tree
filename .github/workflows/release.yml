@@ -36,6 +36,8 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run package
+      - name: End-to-end test of the package in a clean VS Code
+        run: xvfb-run -a npm run e2e -- --vscode stable
       - name: Create the release
         env:
           GH_TOKEN: ${{ github.token }}

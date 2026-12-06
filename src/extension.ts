@@ -38,6 +38,15 @@ const PREVIEW_BYTES = 8 << 20;
 /** Where deleted conversations go, outside ~/.claude, so a delete can be undone. */
 const TRASH_DIR = path.join(process.env.XDG_DATA_HOME || path.join(os.homedir(), ".local", "share"), "session-tree", "trash");
 
+/**
+ * Every prompt (messages, confirmations, quick picks, input boxes) goes through `ui`, which is
+ * just `vscode.window` unless the end-to-end test (e2e/) has replaced a prompt to answer it.
+ */
+const promptAnswers = new Map<string, (...args: unknown[]) => unknown>();
+const ui: typeof vscode.window = new Proxy(vscode.window, {
+  get: (w, k) => (typeof k === "string" && promptAnswers.get(k)) || Reflect.get(w, k),
+});
+
 /** The "Session Tree" output channel: failures are logged there. */
 let log: vscode.LogOutputChannel | undefined;
 
@@ -799,13 +808,23 @@ async function readTail(file: string, bytes: number): Promise<{ text: string; pa
   }
 }
 
-export function activate(context: vscode.ExtensionContext): void {
+/** What the end-to-end test (e2e/) can reach; only returned when SESSION_TREE_E2E=1. */
+export interface E2eApi {
+  refresh(): Promise<void>;
+  /** Every row of the sidebar, depth-first, with the item a command takes. */
+  rows(): Promise<Array<{ depth: number; label: string; description: string; contextValue: string; item: unknown }>>;
+  /** Answers a prompt (e.g. "showWarningMessage") with `fn` instead of showing it. */
+  answer(prompt: string, fn: (...args: unknown[]) => unknown): void;
+  trashDir: string;
+}
+
+export function activate(context: vscode.ExtensionContext): E2eApi | undefined {
   log = vscode.window.createOutputChannel("Session Tree", { log: true });
   context.subscriptions.push(log);
   if (process.platform !== "linux") {
     // Processes, their terminals and their tmux/zellij panes are found through /proc.
     log.warn(`Not started: ${process.platform} is not supported.`);
-    void vscode.window.showWarningMessage(
+    void ui.showWarningMessage(
       "Session Tree works on Linux, and on Windows through WSL: open your folder in WSL and the extension runs there. This system has no /proc, which it needs.",
     );
     return;
@@ -916,7 +935,7 @@ export function activate(context: vscode.ExtensionContext): void {
   const tmux = async (args: string[]): Promise<string | undefined> => {
     const r = await runOrError("tmux", args);
     if (r.error !== undefined) {
-      void vscode.window.showErrorMessage(`tmux: ${r.error}`);
+      void ui.showErrorMessage(`tmux: ${r.error}`);
       return undefined;
     }
     return r.out ?? "";
@@ -1026,7 +1045,7 @@ export function activate(context: vscode.ExtensionContext): void {
     if (place?.zellij) {
       const r = await runOrError("zellij", zellijArgs.run(place.zellij.name, dir, title, command));
       if (r.error === undefined) return showZellij(place.zellij.name, where);
-      void vscode.window.showWarningMessage(`Couldn't open a pane in zellij session "${place.zellij.name}" (${r.error}). Started it in a tab instead.`);
+      void ui.showWarningMessage(`Couldn't open a pane in zellij session "${place.zellij.name}" (${r.error}). Started it in a tab instead.`);
     }
     tabs.open(key, title, dir, command, where);
   };
@@ -1074,10 +1093,10 @@ export function activate(context: vscode.ExtensionContext): void {
     if (active) return active;
     const items = provider.liveItems();
     if (!items.length) {
-      void vscode.window.showInformationMessage("No open Claude conversations found.");
+      void ui.showInformationMessage("No open Claude conversations found.");
       return undefined;
     }
-    const pick = await vscode.window.showQuickPick(
+    const pick = await ui.showQuickPick(
       items.map((i) => ({ label: i.title, description: `${folderLabel(i.cwd)} · ${whereLabel(i.location, undefined)}`, item: i })),
       { placeHolder: placeholder },
     );
@@ -1102,7 +1121,7 @@ export function activate(context: vscode.ExtensionContext): void {
           return await fn(arg, all);
         } catch (e) {
           log?.error(`${id} failed:`, e);
-          void vscode.window.showErrorMessage(`Session Tree: ${e instanceof Error ? e.message : String(e)}`, "Show Log").then((c) => c && log?.show());
+          void ui.showErrorMessage(`Session Tree: ${e instanceof Error ? e.message : String(e)}`, "Show Log").then((c) => c && log?.show());
         }
       }),
     );
@@ -1129,7 +1148,7 @@ export function activate(context: vscode.ExtensionContext): void {
     }
     if (!c.conv.live) {
       if (!starting.begin(c.conv.id)) {
-        if (!tabs.focus(c.conv.id)) void vscode.window.showInformationMessage(`"${c.title}" is starting…`);
+        if (!tabs.focus(c.conv.id)) void ui.showInformationMessage(`"${c.title}" is starting…`);
         return;
       }
       await startIn(homeFor(c), c.title, c.cwd, c.conv.id, resumeCommand(claudeBin(), c.sourceId), where);
@@ -1160,7 +1179,7 @@ export function activate(context: vscode.ExtensionContext): void {
       if (!ownTab) tabs.adopt(c.conv.id, terminal);
       return;
     }
-    const choice = await vscode.window.showInformationMessage(
+    const choice = await ui.showInformationMessage(
       `"${c.title}" is running in a terminal outside this window (process ${c.record?.pid}), so it can't be shown here.`,
       "Fork Into a Tab",
       "Copy Resume Command",
@@ -1192,7 +1211,7 @@ export function activate(context: vscode.ExtensionContext): void {
   const defaultCwd = async (): Promise<string | undefined> => {
     const folders = vscode.workspace.workspaceFolders ?? [];
     if (folders.length > 1) {
-      const pick = await vscode.window.showWorkspaceFolderPick({ placeHolder: "Folder to start the conversation in" });
+      const pick = await ui.showWorkspaceFolderPick({ placeHolder: "Folder to start the conversation in" });
       return pick?.uri.fsPath;
     }
     return folders[0]?.uri.fsPath ?? os.homedir();
@@ -1213,12 +1232,12 @@ export function activate(context: vscode.ExtensionContext): void {
       }
     }
     dests.push({ label: "$(add) New tmux session…", description: "start a tmux session with Claude in it", newTmux: true });
-    return vscode.window.showQuickPick(dests, { title, placeHolder: "Where should it run?" });
+    return ui.showQuickPick(dests, { title, placeHolder: "Where should it run?" });
   };
 
   const newConversation = async (place: PlaceInfo | undefined, cwd: string): Promise<void> => {
     const where = place ? `${place.kind} · ${place.name}` : "a VS Code terminal";
-    const name = await vscode.window.showInputBox({
+    const name = await ui.showInputBox({
       title: `New conversation in ${where}`,
       prompt: `Name for the conversation (leave empty to let Claude name it). Folder: ${tildify(cwd)}`,
     });
@@ -1228,9 +1247,9 @@ export function activate(context: vscode.ExtensionContext): void {
   };
 
   const newInNewTmux = async (cwd: string): Promise<void> => {
-    const tmuxName = await vscode.window.showInputBox({ title: "New tmux session", prompt: "Name for the tmux session" });
+    const tmuxName = await ui.showInputBox({ title: "New tmux session", prompt: "Name for the tmux session" });
     if (tmuxName === undefined) return;
-    const name = await vscode.window.showInputBox({ title: "New conversation", prompt: "Name for the conversation (leave empty to let Claude name it)" });
+    const name = await ui.showInputBox({ title: "New conversation", prompt: "Name for the conversation (leave empty to let Claude name it)" });
     if (name === undefined) return;
     const socket = defaultTmuxSocket();
     const created = parseNewPane((await tmux(tmuxArgs.newSession(socket, tmuxName, cwd))) ?? "");
@@ -1271,7 +1290,7 @@ export function activate(context: vscode.ExtensionContext): void {
   });
 
   const fork = async (c: ConvItem, place: PlaceInfo | undefined): Promise<void> => {
-    const name = await vscode.window.showInputBox({
+    const name = await ui.showInputBox({
       title: `Fork "${c.title}"`,
       prompt: `Name for the fork. It starts with this conversation's history and will be listed under it${place ? `; it opens in ${place.kind} · ${place.name}` : ""}.`,
       value: `${c.title} (fork)`,
@@ -1292,7 +1311,7 @@ export function activate(context: vscode.ExtensionContext): void {
     if (!c.hasTranscript) {
       // Claude writes a conversation down only after its first message; until then there is nothing to copy.
       const parent = c.parent.type === "conv" ? c.parent : undefined;
-      const choice = await vscode.window.showWarningMessage(
+      const choice = await ui.showWarningMessage(
         `"${c.title}" has no messages yet, so there is nothing to fork. Send it a message first${parent ? `, or fork "${parent.title}" instead` : ""}.`,
         ...(parent ? [`Fork "${parent.title}"`] : []),
       );
@@ -1306,7 +1325,7 @@ export function activate(context: vscode.ExtensionContext): void {
     const c = await pickConv(arg, "Conversation to rename");
     if (!c) return;
     if (!c.conv.live || !c.record) {
-      void vscode.window.showWarningMessage("This conversation is closed. Resume it first, then rename it.");
+      void ui.showWarningMessage("This conversation is closed. Resume it first, then rename it.");
       return;
     }
     const loc = c.location;
@@ -1322,7 +1341,7 @@ export function activate(context: vscode.ExtensionContext): void {
         send = async (text) => {
           const a = await runOrError("zellij", zellijArgs.writeChars(session, pane, text));
           const b = a.error === undefined ? await runOrError("zellij", zellijArgs.writeChars(session, pane, "\r")) : a;
-          if (b.error !== undefined) void vscode.window.showErrorMessage(`zellij: ${b.error}`);
+          if (b.error !== undefined) void ui.showErrorMessage(`zellij: ${b.error}`);
           return b.error === undefined;
         };
       } else {
@@ -1345,10 +1364,10 @@ export function activate(context: vscode.ExtensionContext): void {
       }
     }
     if (!send) {
-      void vscode.window.showWarningMessage(cannot!);
+      void ui.showWarningMessage(cannot!);
       return;
     }
-    const name = await vscode.window.showInputBox({
+    const name = await ui.showInputBox({
       title: `Rename "${c.title}"`,
       value: c.title,
       validateInput: (v) => (cleanName(v) ? undefined : "Enter a name"),
@@ -1357,7 +1376,7 @@ export function activate(context: vscode.ExtensionContext): void {
     await provider.refresh();
     const status = provider.forSession(c.conv.id)?.record?.status;
     if (status === "busy" || status === "shell") {
-      void vscode.window.showWarningMessage(`"${c.title}" is working right now. Rename it once it is waiting for you.`);
+      void ui.showWarningMessage(`"${c.title}" is working right now. Rename it once it is waiting for you.`);
       return;
     }
     if (await send(renameText(name))) {
@@ -1368,7 +1387,7 @@ export function activate(context: vscode.ExtensionContext): void {
 
   const showPreview = async (c: ConvItem): Promise<void> => {
     if (!c.transcript) {
-      void vscode.window.showInformationMessage(`"${c.title}" has no messages yet, so there is nothing to preview.`);
+      void ui.showInformationMessage(`"${c.title}" has no messages yet, so there is nothing to preview.`);
       return;
     }
     const doc = await vscode.workspace.openTextDocument(convDocs.uri(c.title, { file: c.transcript, id: c.conv.id, title: c.title }));
@@ -1387,7 +1406,7 @@ export function activate(context: vscode.ExtensionContext): void {
     if (uri?.scheme !== CONVERSATION_SCHEME) return;
     const c = provider.forSession(new URLSearchParams(uri.query).get("id") ?? "");
     if (!c) {
-      void vscode.window.showWarningMessage("This conversation is no longer in the sidebar.");
+      void ui.showWarningMessage("This conversation is no longer in the sidebar.");
       return;
     }
     await openConversation(c);
@@ -1426,10 +1445,10 @@ export function activate(context: vscode.ExtensionContext): void {
         : { label: i.label, description: i.description, detail: i.detail, id: i.id },
     );
     if (!items.length) {
-      void vscode.window.showInformationMessage("No Claude conversations to switch to.");
+      void ui.showInformationMessage("No Claude conversations to switch to.");
       return;
     }
-    const pick = await vscode.window.showQuickPick(items, {
+    const pick = await ui.showQuickPick(items, {
       title: "Switch Conversation",
       placeHolder: "Type to filter by name, fork, status or where it runs",
       matchOnDescription: true,
@@ -1480,7 +1499,7 @@ export function activate(context: vscode.ExtensionContext): void {
     );
     if (left.length) {
       const stuck = convs.filter((c) => c.conv.running.some((p) => left.includes(p.pid)));
-      const choice = await vscode.window.showWarningMessage(
+      const choice = await ui.showWarningMessage(
         `${nameOf(stuck)} didn't stop within 10 seconds.`,
         { modal: true, detail: "Force stopping ends the process at once; whatever it hasn't saved yet is lost." },
         "Force Stop",
@@ -1514,16 +1533,16 @@ export function activate(context: vscode.ExtensionContext): void {
       ]
         .filter(Boolean)
         .join("\n\n");
-      if ((await vscode.window.showWarningMessage(`Stop ${nameOf(targets)}?`, { modal: true, detail }, "Stop")) !== "Stop") return;
+      if ((await ui.showWarningMessage(`Stop ${nameOf(targets)}?`, { modal: true, detail }, "Stop")) !== "Stop") return;
     }
     if (!(await stopConversations(targets))) return;
     await provider.refresh();
     if (targets.length > 1) {
-      void vscode.window.showInformationMessage(`Stopped ${nameOf(targets)}.`);
+      void ui.showInformationMessage(`Stopped ${nameOf(targets)}.`);
       return;
     }
     const [c] = targets;
-    if ((await vscode.window.showInformationMessage(`Stopped "${c.title}".`, "Resume")) === "Resume") {
+    if ((await ui.showInformationMessage(`Stopped "${c.title}".`, "Resume")) === "Resume") {
       // A master with no open forks leaves the sidebar once stopped; resume it from what we knew.
       await openConversation(provider.forSession(c.conv.id) ?? { ...c, conv: { ...c.conv, live: false, running: [] } });
     }
@@ -1547,11 +1566,11 @@ export function activate(context: vscode.ExtensionContext): void {
     await provider.refresh();
     const what = titles.length === 1 ? `"${titles[0]}"` : `${titles.length} conversations`;
     if (r.skipped.length) {
-      void vscode.window.showWarningMessage(
+      void ui.showWarningMessage(
         `Restored ${what}, except ${r.skipped.length} item(s) that exist again at their old place. They are still in ${dir}.`,
       );
     } else {
-      void vscode.window.showInformationMessage(`Restored ${what}. \`claude --resume\` lists ${titles.length === 1 ? "it" : "them"} again.`);
+      void ui.showInformationMessage(`Restored ${what}. \`claude --resume\` lists ${titles.length === 1 ? "it" : "them"} again.`);
     }
   };
 
@@ -1572,7 +1591,7 @@ export function activate(context: vscode.ExtensionContext): void {
       .filter(Boolean)
       .join("\n\n");
     const action = running.length ? "Stop and Delete" : "Delete";
-    if ((await vscode.window.showWarningMessage(`Delete ${nameOf(all)}?`, { modal: true, detail }, action)) !== action) return;
+    if ((await ui.showWarningMessage(`Delete ${nameOf(all)}?`, { modal: true, detail }, action)) !== action) return;
     if (running.length && !(await stopConversations(running))) return;
 
     // Take them off Claude Code's background list, as `claude rm` does; it refuses when a worktree has unsaved work.
@@ -1591,7 +1610,7 @@ export function activate(context: vscode.ExtensionContext): void {
       tabs.close(c.conv.id);
     }
     await provider.refresh();
-    if ((await vscode.window.showInformationMessage(`Deleted ${nameOf(all)}.`, "Undo")) === "Undo") await restore(entry.dir, titles);
+    if ((await ui.showInformationMessage(`Deleted ${nameOf(all)}.`, "Undo")) === "Undo") await restore(entry.dir, titles);
   };
 
   /** Any conversation in the sidebar, by name. */
@@ -1599,10 +1618,10 @@ export function activate(context: vscode.ExtensionContext): void {
     await provider.refresh();
     const items = provider.allItems();
     if (!items.length) {
-      void vscode.window.showInformationMessage("No Claude conversations in the sidebar.");
+      void ui.showInformationMessage("No Claude conversations in the sidebar.");
       return undefined;
     }
-    const pick = await vscode.window.showQuickPick(
+    const pick = await ui.showQuickPick(
       items.map((i) => ({
         label: `${i.conv.live ? "$(circle-filled)" : "$(history)"} ${i.title}`,
         description: i.parent.type === "conv" ? `fork of ${i.parent.title}` : folderLabel(i.cwd),
@@ -1627,7 +1646,7 @@ export function activate(context: vscode.ExtensionContext): void {
     const c = fresh(arg);
     const forks = closedForks(c, (x) => x.children, (x) => x.conv.live);
     if (!forks.length) {
-      void vscode.window.showInformationMessage(`"${c.title}" has no closed forks.`);
+      void ui.showInformationMessage(`"${c.title}" has no closed forks.`);
       return;
     }
     await deleteConversations(forks);
@@ -1636,10 +1655,10 @@ export function activate(context: vscode.ExtensionContext): void {
   register("claudeSessions.restore", async () => {
     const entries = await listTrash(TRASH_DIR);
     if (!entries.length) {
-      void vscode.window.showInformationMessage("Nothing has been deleted from Session Tree.");
+      void ui.showInformationMessage("Nothing has been deleted from Session Tree.");
       return;
     }
-    const pick = await vscode.window.showQuickPick(
+    const pick = await ui.showQuickPick(
       entries.map((e) => ({
         label: e.manifest.titles.length === 1 ? e.manifest.titles[0] : `${e.manifest.titles[0]} and ${e.manifest.titles.length - 1} more`,
         description: `deleted ${new Date(e.manifest.deletedAt).toLocaleString()}`,
@@ -1654,11 +1673,11 @@ export function activate(context: vscode.ExtensionContext): void {
   register("claudeSessions.emptyTrash", async () => {
     const entries = await listTrash(TRASH_DIR);
     if (!entries.length) {
-      void vscode.window.showInformationMessage("The Session Tree trash is empty.");
+      void ui.showInformationMessage("The Session Tree trash is empty.");
       return;
     }
     const n = entries.reduce((k, e) => k + e.manifest.titles.length, 0);
-    const ok = await vscode.window.showWarningMessage(
+    const ok = await ui.showWarningMessage(
       `Permanently delete ${n} conversation${n === 1 ? "" : "s"} in the trash?`,
       { modal: true, detail: `They can't be restored afterwards. Trash folder: ${TRASH_DIR}` },
       "Delete Permanently",
@@ -1666,7 +1685,7 @@ export function activate(context: vscode.ExtensionContext): void {
     if (ok !== "Delete Permanently") return;
     for (const e of entries) await fs.promises.rm(e.dir, { recursive: true, force: true });
     log?.info(`Emptied the trash: ${n} conversation(s)`);
-    void vscode.window.showInformationMessage("The Session Tree trash is empty.");
+    void ui.showInformationMessage("The Session Tree trash is empty.");
   });
 
   register("claudeSessions.copyId", async (arg) => {
@@ -1676,6 +1695,22 @@ export function activate(context: vscode.ExtensionContext): void {
   register("claudeSessions.copyResume", async (arg) => {
     if (arg?.type === "conv") await vscode.env.clipboard.writeText(resumeLine(arg));
   });
+
+  if (process.env.SESSION_TREE_E2E !== "1") return undefined;
+  const rows: E2eApi["rows"] = async () => {
+    const out: Awaited<ReturnType<E2eApi["rows"]>> = [];
+    const walk = async (items: Item[], depth: number): Promise<void> => {
+      for (const item of items) {
+        const t = provider.getTreeItem(item);
+        const label = typeof t.label === "string" ? t.label : t.label?.label ?? "";
+        out.push({ depth, label, description: String(t.description ?? ""), contextValue: t.contextValue ?? "", item });
+        await walk(await provider.getChildren(item), depth + 1);
+      }
+    };
+    await walk(await provider.getChildren(undefined), 0);
+    return out;
+  };
+  return { refresh: () => provider.refresh(), rows, answer: (prompt, fn) => promptAnswers.set(prompt, fn), trashDir: TRASH_DIR };
 }
 
 export function deactivate(): void {}

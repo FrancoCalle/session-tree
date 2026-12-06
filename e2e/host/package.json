@@ -1,0 +1,8 @@
+{
+  "name": "session-tree-e2e-host",
+  "description": "Empty extension the end-to-end test runs in; the extension under test is the installed .vsix.",
+  "publisher": "e2e",
+  "version": "0.0.0",
+  "private": true,
+  "engines": { "vscode": "^1.90.0" }
+}

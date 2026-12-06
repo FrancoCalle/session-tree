@@ -24,3 +24,23 @@ jobs:
         with:
           name: vsix
           path: "*.vsix"
+
+  # Installs the packaged extension into a clean VS Code (oldest supported and latest) and
+  # checks what a new user does: see e2e/run.js.
+  e2e:
+    needs: test
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        vscode: ["1.90.0", "stable"]
+    name: e2e (VS Code ${{ matrix.vscode }})
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run package
+      - run: xvfb-run -a npm run e2e -- --vscode ${{ matrix.vscode }}
